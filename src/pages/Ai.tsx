@@ -3,7 +3,7 @@ import { call } from '../api';
 import type { Ctx } from '../App';
 
 const SUGGESTED = ['How do I get more FPS?', 'Why am I getting stutter?', 'How much RAM should I allocate?', 'Which mods should I install?', 'What settings should I use for PvP?', 'Why does Minecraft crash?'];
-interface Msg { role: string; content: string; note?: string; profile?: string; source?: string }
+interface Msg { role: string; content: string; note?: string; profile?: string; pvpProfile?: string; source?: string }
 
 export default function Ai({ ctx }: { ctx: Ctx }) {
   const s = ctx.selected;
@@ -21,7 +21,7 @@ export default function Ai({ ctx }: { ctx: Ctx }) {
   const send = async (q: string) => {
     if (!s || !q.trim() || busy) return;
     setText(''); setBusy(true); setMsgs((m) => [...m, { role: 'user', content: q }]);
-    try { const r = await call('ai:ask', q, s.id, share); setMsgs((m) => [...m, { role: 'assistant', content: r.text, note: r.note, profile: r.profile, source: r.source }]); }
+    try { const r = await call('ai:ask', q, s.id, share); setMsgs((m) => [...m, { role: 'assistant', content: r.text, note: r.note, profile: r.profile, pvpProfile: r.pvpProfile, source: r.source }]); }
     catch (e: any) { setMsgs((m) => [...m, { role: 'assistant', content: e.message }]); } finally { setBusy(false); }
   };
   const sevClass = (v: string) => (v === 'issue' ? 'bad' : v === 'warn' ? 'warn' : 'muted');
@@ -40,7 +40,8 @@ export default function Ai({ ctx }: { ctx: Ctx }) {
                 {m.role === 'assistant' && (<div className="actions small-actions">
                   {m.source && <span className="muted small">{m.source === 'ai' ? 'AI provider' : 'Built-in rules'}</span>}
                   <button className="btn small" onClick={() => navigator.clipboard.writeText(m.content)}>Copy</button>
-                  {m.profile && <button className="btn small primary" onClick={() => { sessionStorage.setItem('novaProfile', m.profile!); ctx.go('performance'); }}>Review recommended changes</button>}
+                  {m.pvpProfile && <button className="btn small primary" onClick={() => { sessionStorage.setItem('novaPvpProfile', m.pvpProfile!); ctx.go('profiles'); }}>Review recommended PvP profile</button>}
+                  {m.profile && !m.pvpProfile && <button className="btn small primary" onClick={() => { sessionStorage.setItem('novaProfile', m.profile!); ctx.go('performance'); }}>Review recommended changes</button>}
                 </div>)}
                 {m.note && <div className="muted small">{m.note}</div>}
               </div>

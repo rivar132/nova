@@ -1,4 +1,4 @@
-# NOVA CLIENT (Milestones 1 to 3)
+# NOVA CLIENT (Milestones 1 to 5)
 
 Electron + React + TypeScript + SQLite Minecraft launcher for Windows 10/11.
 
@@ -12,6 +12,18 @@ Electron + React + TypeScript + SQLite Minecraft launcher for Windows 10/11.
         npm run dist       # build the installer -> release\NOVA CLIENT Setup 0.1.0.exe
 
 No PC set up for Node? Push this folder to a GitHub repo and run the "Build Windows installer" workflow (Actions tab). The installer appears as a downloadable artifact.
+
+## Building the HUD mod (Fabric, Minecraft 1.21.11)
+
+The in-game HUD is a separate Fabric mod in `fabric-mod/`. The GitHub workflow builds it first, copies the jar into the installer, and uploads it as its own artifact (`nova-hud-mod`). NOVA then installs it into an instance for you (PvP HUD page > Install HUD mod, or by switching to any PvP profile). It also installs Fabric API automatically.
+
+- The mod was written without being able to compile it against Minecraft. **If the "Build HUD mod" step fails**, the launcher still builds (without the mod). Open the failed step, copy the red error lines, and send them to Claude. Fixes are usually a renamed method.
+- To build it yourself: Java 21 and Gradle 9.2.1, then `cd fabric-mod` and `gradle build`.
+- In game, press **Right Shift** to open the HUD editor (drag, +/- size, B/D/S/C for background, border, shadow, color). Changes made in the launcher reach a running game within a second.
+
+## Window and themes
+
+NOVA uses its own frameless window with rounded corners and its own minimize and close buttons. The window has a fixed size (a transparent window cannot be resized on Windows). Settings > Appearance has the Liquid Glass theme, accent color and your own background image.
 
 ## Microsoft login setup (required to launch the game)
 

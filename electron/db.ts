@@ -32,7 +32,23 @@ const MIGRATIONS: string[] = [
    CREATE TABLE ai_messages (
      id INTEGER PRIMARY KEY AUTOINCREMENT, role TEXT NOT NULL, content TEXT NOT NULL, created_at INTEGER NOT NULL
    );
-   CREATE TABLE secrets (key TEXT PRIMARY KEY, value TEXT NOT NULL);`
+   CREATE TABLE secrets (key TEXT PRIMARY KEY, value TEXT NOT NULL);`,
+  `CREATE TABLE kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+   CREATE TABLE instance_state (
+     instance_id TEXT PRIMARY KEY REFERENCES instances(id) ON DELETE CASCADE, active_profile TEXT, pending_profile TEXT
+   );
+   CREATE TABLE pvp_profiles (id TEXT PRIMARY KEY, name TEXT NOT NULL, data TEXT NOT NULL, created_at INTEGER NOT NULL);
+   CREATE TABLE servers (
+     id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, address TEXT NOT NULL, description TEXT DEFAULT '', created_at INTEGER NOT NULL
+   );
+   CREATE TABLE notifications (
+     id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, title TEXT NOT NULL, body TEXT DEFAULT '',
+     created_at INTEGER NOT NULL, read INTEGER NOT NULL DEFAULT 0
+   );
+   CREATE TABLE backups (
+     id INTEGER PRIMARY KEY AUTOINCREMENT, instance_id TEXT NOT NULL REFERENCES instances(id) ON DELETE CASCADE,
+     name TEXT NOT NULL, file TEXT NOT NULL, kind TEXT NOT NULL, size INTEGER NOT NULL, created_at INTEGER NOT NULL
+   );`
 ];
 
 export function getDb(): Database.Database {
@@ -60,7 +76,12 @@ export const DEFAULT_SETTINGS = {
   closeOnLaunch: false,
   aiProvider: 'none' as 'none' | 'anthropic' | 'openai',
   aiModel: 'claude-sonnet-5-5',
-  aiBaseUrl: 'https://api.openai.com/v1'
+  aiBaseUrl: 'https://api.openai.com/v1',
+  accent: '',
+  bgImage: '',
+  autoBackupHours: 0,
+  backupKeep: 5,
+  autoBackupSaves: false
 };
 export type Settings = typeof DEFAULT_SETTINGS;
 

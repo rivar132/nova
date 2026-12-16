@@ -17,11 +17,14 @@
   },
   "dependencies": {
     "adm-zip": "^0.5.16",
+    "archiver": "^7.0.1",
     "better-sqlite3": "^11.7.0",
+    "extract-zip": "^2.0.1",
     "systeminformation": "^5.23.5"
   },
   "devDependencies": {
     "@types/adm-zip": "^0.5.7",
+    "@types/archiver": "^6.0.4",
     "@types/better-sqlite3": "^7.6.11",
     "@types/node": "^20.17.0",
     "@types/react": "^18.3.12",
@@ -40,10 +43,41 @@
   "build": {
     "appId": "gg.nova.client",
     "productName": "NOVA CLIENT",
-    "directories": { "output": "release", "buildResources": "build" },
-    "files": ["dist/**", "dist-electron/**", "package.json"],
-    "asarUnpack": ["**/node_modules/better-sqlite3/**"],
-    "win": { "target": [{ "target": "nsis", "arch": ["x64"] }] },
-    "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true, "perMachine": false }
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**",
+      "dist-electron/**",
+      "package.json"
+    ],
+    "asarUnpack": [
+      "**/node_modules/better-sqlite3/**"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "perMachine": false
+    },
+    "extraResources": [
+      {
+        "from": "resources/mod",
+        "to": "mod",
+        "filter": [
+          "nova-hud-*.jar"
+        ]
+      }
+    ]
   }
 }

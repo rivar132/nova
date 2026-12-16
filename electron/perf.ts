@@ -7,7 +7,8 @@ import { getHardware, recommendRamMb, HardwareInfo } from './hardware';
 import { findJavaFor } from './java';
 import { getVersionJson } from './minecraft/versions';
 import { isRunning } from './minecraft/launch';
-import { listLocalMods, planInstall, installPlan, backupMods, project, Plan } from './modrinth';
+import { listLocalMods, planInstall, installPlan, backupMods, project, toggleMod, Plan } from './modrinth';
+import { restoreHudRaw } from './hud';
 
 export type ProfileId = 'maximum-fps' | 'competitive-pvp' | 'balanced' | 'visual-quality' | 'potato';
 type Tier = 0 | 1 | 2;
@@ -42,23 +43,23 @@ export function tierOf(hw: HardwareInfo): Tier {
   if (hw.threads >= 6 && ramGb >= 7) return 1;
   return 0;
 }
-const isIntegrated = (hw: HardwareInfo) => hw.gpus.length > 0 && hw.gpus.every((g) => /intel|uhd|iris|radeon\(tm\) graphics|vega \d|radeon graphics/i.test(g.model));
+export const isIntegrated = (hw: HardwareInfo) => hw.gpus.length > 0 && hw.gpus.every((g) => /intel|uhd|iris|radeon\(tm\) graphics|vega \d|radeon graphics/i.test(g.model));
 
 // ---------- options.txt ----------
 
 const optionsPath = (id: string) => path.join(gameDir(id), 'options.txt');
-const readOptions = (id: string): string | null => (fs.existsSync(optionsPath(id)) ? fs.readFileSync(optionsPath(id), 'utf8') : null);
-function parseOptions(text: string | null): Map<string, string> {
+export const readOptions = (id: string): string | null => (fs.existsSync(optionsPath(id)) ? fs.readFileSync(optionsPath(id), 'utf8') : null);
+export function parseOptions(text: string | null): Map<string, string> {
   const m = new Map<string, string>();
   for (const line of (text ?? '').split(/\r?\n/)) { const i = line.indexOf(':'); if (i > 0) m.set(line.slice(0, i), line.slice(i + 1)); }
   return m;
 }
-function writeOptions(id: string, text: string) {
+export function writeOptions(id: string, text: string) {
   const p = optionsPath(id);
   fs.mkdirSync(path.dirname(p), { recursive: true });
   fs.writeFileSync(p + '.part', text); fs.renameSync(p + '.part', p);
 }
-function setOptionKeys(text: string | null, changes: Record<string, string>): string {
+export function setOptionKeys(text: string | null, changes: Record<string, string>): string {
   const lines = (text ?? '').split(/\r?\n/).filter((l, i, a) => !(l === '' && i === a.length - 1));
   const seen = new Set<string>();
   const out = lines.map((l) => { const i = l.indexOf(':'); const k = i > 0 ? l.slice(0, i) : ''; if (k in changes) { seen.add(k); return `${k}:${changes[k]}`; } return l; });
@@ -83,6 +84,37 @@ export function recommendedRam(hw: HardwareInfo, factor: number): number {
   return Math.max(2048, Math.min(10240, ram));
 }
 
+export async function settingsFor(profileId: ProfileId, hwIn?: HardwareInfo) {
+  const prof = PROFILES.find((p) => p.id === profileId);
+  if (!prof) throw new Error('Unknown profile.');
+  const hw = hwIn ?? (await getHardware());
+  const tier = tierOf(hw);
+  const rdShift = isIntegrated(hw) ? 2 : 0;
+  const rd = Math.max(2, prof.renderDistance[tier] - rdShift);
+  const sd = Math.min(rd, prof.simDistance[tier]);
+  const options: Record<string, string> = {
+    renderDistance: String(rd), simulationDistance: String(sd), entityDistanceScaling: String(prof.entityScale),
+    maxFps: String(prof.maxFps), enableVsync: String(prof.vsync), particles: String(prof.particles), graphicsMode: String(prof.graphicsMode),
+    entityShadows: String(prof.shadows), renderClouds: `"${prof.clouds}"`, biomeBlendRadius: String(prof.biomeBlend), mipmapLevels: String(prof.mipmaps)
+  };
+  return { options, ramMb: recommendedRam(hw, prof.ramFactor), jvm: JVM_PRESET, prof, tier };
+}
+
+/** Installs the compatible performance mods for a profile. Returns file names added (for restore points). */
+export async function installProfileMods(instanceId: string, profileId: ProfileId): Promise<{ added: string[]; failed: string[]; skipped: string[] }> {
+  const plan = await buildPlan(instanceId, profileId);
+  const out = { added: [] as string[], failed: [] as string[], skipped: plan.mods.filter((m) => m.status === 'skip').map((m) => `${m.slug}: ${m.reason}`) };
+  backupMods(instanceId, `before-${profileId}`);
+  for (const m of plan.mods.filter((x) => x.status === 'install')) {
+    try {
+      const p = await project(m.slug);
+      const files = await installPlan(instanceId, await planInstall(instanceId, p.id));
+      out.added.push(...files.map((f) => path.basename(f)));
+    } catch (e: any) { out.failed.push(`${m.title ?? m.slug}: ${e.message}`); }
+  }
+  return out;
+}
+
 export async function buildPlan(instanceId: string, profileId: ProfileId): Promise<PerfPlan> {
   const prof = PROFILES.find((p) => p.id === profileId);
   if (!prof) throw new Error('Unknown profile.');
@@ -91,15 +123,7 @@ export async function buildPlan(instanceId: string, profileId: ProfileId): Promi
   const tier = tierOf(hw);
   const notes: string[] = []; const warnings: string[] = [];
   if (isIntegrated(hw)) { notes.push('Your GPU looks integrated, so render distance is kept lower than the tier would normally allow.'); }
-  const rdShift = isIntegrated(hw) ? 2 : 0;
-
-  const rd = Math.max(2, prof.renderDistance[tier] - rdShift);
-  const sd = Math.min(rd, prof.simDistance[tier]);
-  const desired: Record<string, string> = {
-    renderDistance: String(rd), simulationDistance: String(sd), entityDistanceScaling: String(prof.entityScale),
-    maxFps: String(prof.maxFps), enableVsync: String(prof.vsync), particles: String(prof.particles), graphicsMode: String(prof.graphicsMode),
-    entityShadows: String(prof.shadows), renderClouds: `"${prof.clouds}"`, biomeBlendRadius: String(prof.biomeBlend), mipmapLevels: String(prof.mipmaps)
-  };
+  const { options: desired } = await settingsFor(profileId, hw);
   const current = parseOptions(readOptions(instanceId));
   const options = Object.entries(desired).map(([key, to]) => ({ key, from: current.get(key) ?? null, to })).filter((o) => o.from !== o.to);
 
@@ -176,7 +200,7 @@ export function restoreSnapshot(snapshotId: number) {
   if (!row) throw new Error('Snapshot not found.');
   const id: string = row.instance_id;
   if (isRunning(id)) throw new Error('Close Minecraft first.');
-  const d = JSON.parse(row.data) as { ram: number | null; jvm: string | null; options: string | null; added: string[] };
+  const d = JSON.parse(row.data) as { ram: number | null; jvm: string | null; options: string | null; added: string[]; hud?: string | null; toggled?: { filename: string; wasEnabled: boolean }[] };
   updateInstance(id, { ram_mb: d.ram, jvm_args: d.jvm });
   if (d.options === null) fs.rmSync(optionsPath(id), { force: true }); else writeOptions(id, d.options);
   for (const f of d.added) {
@@ -184,6 +208,8 @@ export function restoreSnapshot(snapshotId: number) {
     for (const s of ['', '.disabled']) fs.rmSync(full + s, { force: true });
     getDb().prepare('DELETE FROM mods WHERE instance_id=? AND filename=?').run(id, path.basename(f));
   }
+  if ('hud' in d) restoreHudRaw(id, d.hud ?? null);
+  for (const t of d.toggled ?? []) { try { toggleMod(id, t.filename, t.wasEnabled); } catch { /* file may be gone */ } }
   getDb().prepare('DELETE FROM snapshots WHERE id=?').run(snapshotId);
 }
 

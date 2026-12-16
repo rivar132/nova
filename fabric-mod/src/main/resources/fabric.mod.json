@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "nova-hud",
+  "version": "${version}",
+  "name": "NOVA HUD",
+  "description": "In-game PvP HUD for NOVA CLIENT: FPS, CPS, keystrokes, armor, potions and more. Client-side only. No automation or aim assistance.",
+  "authors": ["NOVA CLIENT"],
+  "license": "MIT",
+  "environment": "client",
+  "entrypoints": { "client": ["gg.nova.hud.NovaHudClient"] },
+  "depends": {
+    "fabricloader": ">=0.18.0",
+    "minecraft": "~1.21.11",
+    "java": ">=21",
+    "fabric-api": "*"
+  }
+}

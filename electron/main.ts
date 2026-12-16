@@ -1,14 +1,17 @@
-import { app, BrowserWindow, shell } from 'electron';
+import { app, BrowserWindow, Menu, screen, shell } from 'electron';
 import path from 'path';
 import { getDb } from './db';
 import { registerIpc } from './ipc';
+import { startScheduler } from './backups';
 
 let win: BrowserWindow | null = null;
 
 function createWindow() {
+  const wa = screen.getPrimaryDisplay().workAreaSize;
   win = new BrowserWindow({
-    width: 1280, height: 800, minWidth: 980, minHeight: 640,
-    backgroundColor: '#14131a', autoHideMenuBar: true, title: 'NOVA CLIENT',
+    width: Math.min(1280, wa.width - 40), height: Math.min(800, wa.height - 40),
+    frame: false, transparent: true, backgroundColor: '#00000000', hasShadow: true,
+    resizable: false, maximizable: false, title: 'NOVA CLIENT',
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true }
   });
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -25,9 +28,11 @@ function createWindow() {
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.whenReady().then(() => {
+    Menu.setApplicationMenu(null);
     getDb();
     registerIpc(() => win);
     createWindow();
+    startScheduler();
   });
   app.on('window-all-closed', () => app.quit());
 }

@@ -4,7 +4,13 @@ import type { Ctx } from '../App';
 
 export default function Home({ ctx }: { ctx: Ctx }) {
   const [hw, setHw] = useState<Hardware | null>(null);
+  const [prof, setProf] = useState<{ list: any[]; active: string | null }>({ list: [], active: null });
+  const [pick, setPick] = useState('');
   useEffect(() => { call<Hardware>('hw:get').then(setHw).catch(() => {}); }, []);
+  useEffect(() => {
+    if (!ctx.selected) return;
+    Promise.all([call<any[]>('profiles:list'), call<any>('profiles:state', ctx.selected.id)]).then(([list, st]) => { setProf({ list, active: st.active }); setPick(st.active ?? list[0]?.id ?? ''); }).catch(() => {});
+  }, [ctx.selected?.id]);
   const s = ctx.selected;
   return (
     <div className="page">
@@ -17,6 +23,15 @@ export default function Home({ ctx }: { ctx: Ctx }) {
         </div>
         <button className="btn primary big" onClick={() => ctx.go(s ? 'play' : 'instances')}>{s ? 'Open Play' : 'Create instance'}</button>
       </div>
+      {s && (
+        <div className="card row-card">
+          <div><div className="muted small">PvP profile</div><b>{prof.list.find((p) => p.id === prof.active)?.name ?? 'None selected'}</b></div>
+          <div className="actions">
+            <select value={pick} onChange={(e) => setPick(e.target.value)}>{prof.list.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
+            <button className="btn primary" onClick={() => { sessionStorage.setItem('novaPvpProfile', pick); ctx.go('profiles'); }}>Switch profile</button>
+          </div>
+        </div>
+      )}
       <div className="grid">
         <div className="card">
           <h3>Account</h3>
@@ -31,6 +46,11 @@ export default function Home({ ctx }: { ctx: Ctx }) {
             </button>
           ))}
           {ctx.instances.length === 0 && <p className="muted">No instances yet.</p>}
+        </div>
+        <div className="card">
+          <h3>Recent updates</h3>
+          {ctx.notices.slice(0, 4).map((n) => <div key={n.id} className="small" style={{ padding: '3px 0' }}><b>{n.title}</b><div className="muted">{n.body}</div></div>)}
+          {ctx.notices.length === 0 && <p className="muted small">Backups, profile changes and crashes show up here.</p>}
         </div>
         <div className="card">
           <h3>Your PC</h3>

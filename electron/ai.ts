@@ -4,6 +4,7 @@ import { getInstance } from './instances';
 import { analyze, crashSummary, PROFILES, tierOf, recommendedRam } from './perf';
 import { listLocalMods } from './modrinth';
 import { getHardware } from './hardware';
+import { recommend as recommendPvp } from './profiles';
 
 export function setAiKey(key: string) {
   if (!key) { getDb().prepare("DELETE FROM secrets WHERE key='aiKey'").run(); return; }
@@ -20,7 +21,7 @@ export const history = () => getDb().prepare('SELECT role, content FROM ai_messa
 export const clearHistory = () => getDb().prepare('DELETE FROM ai_messages').run();
 const store = (role: string, content: string) => getDb().prepare('INSERT INTO ai_messages(role,content,created_at) VALUES(?,?,?)').run(role, content, Date.now());
 
-export interface Reply { text: string; source: 'ai' | 'local'; note?: string; profile?: string }
+export interface Reply { text: string; source: 'ai' | 'local'; note?: string; profile?: string; pvpProfile?: string }
 
 async function buildContext(instanceId: string, shareInstance: boolean): Promise<string> {
   const a = await analyze(instanceId);
@@ -93,7 +94,8 @@ async function localAnswer(q: string, instanceId: string, share: boolean): Promi
     return mk(`Common causes of stutter, from most to least likely:\n• Heap too small or too large, which makes garbage collection pause.\n• Render distance or simulation distance too high for the CPU.\n• Background programs using CPU or disk.\n• VSync or shader load on a weak GPU.\nI cannot confirm which applies without live frame-time data (that arrives with the Fabric HUD mod).${findingsText}`, 'balanced');
   }
   if (/pvp|crystal|sword|ffa/.test(t)) {
-    return mk(`For PvP, use the Competitive PvP profile: Sodium, Lithium, FerriteCore, ImmediatelyFast, Entity Culling, Dynamic FPS, VSync off, uncapped FPS, minimal particles, and entity distance at 100%. Use the Optimize button to preview and apply it.${findingsText}`, 'competitive-pvp');
+    const r = await recommendPvp(instanceId, q);
+    return { ...mk(r.text + findingsText, 'competitive-pvp'), pvpProfile: r.profileId };
   }
   if (/mod|install|sodium|lithium|remove|conflict|compatible/.test(t)) {
     const list = PROFILES.find((p) => p.id === (tier === 0 ? 'potato' : 'balanced'))!.mods.join(', ');

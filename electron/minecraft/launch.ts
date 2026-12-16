@@ -10,7 +10,7 @@ import { explainJavaError } from '../java';
 export interface LaunchAccount { name: string; uuid: string; accessToken: string }
 export interface LaunchInstance {
   id: string; mc_version: string; loader: string; loader_version: string | null;
-  ramMb: number; javaPath: string; extraJvm: string[];
+  ramMb: number; javaPath: string; extraJvm: string[]; quickPlay?: string;
 }
 
 const running = new Map<string, ChildProcess>();
@@ -60,6 +60,7 @@ export async function launch(
     jvm = ['-Djava.library.path=' + vars.natives_directory, '-cp', cp];
     game = String(v.minecraftArguments).split(' ').map((s) => s.replace(/\$\{([^}]+)\}/g, (_, k) => vars[k] ?? ''));
   }
+  if (inst.quickPlay && JSON.stringify(v.arguments?.game ?? []).includes('quickPlayMultiplayer')) game.push('--quickPlayMultiplayer', inst.quickPlay);
   const args = [`-Xmx${inst.ramMb}M`, `-Xms${Math.min(1024, inst.ramMb)}M`, ...inst.extraJvm, ...jvm, v.mainClass, ...game];
 
   fs.mkdirSync(gd, { recursive: true });

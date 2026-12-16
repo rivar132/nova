@@ -1,4 +1,5 @@
-import { ipcMain, BrowserWindow, shell } from 'electron';
+import { ipcMain, BrowserWindow, shell, dialog } from 'electron';
+import path from 'path';
 import fs from 'fs';
 import { getSettings, setSettings } from './db';
 import { getHardware, recommendRamMb } from './hardware';
@@ -11,10 +12,27 @@ import * as auth from './auth';
 import * as mr from './modrinth';
 import * as perf from './perf';
 import * as ai from './ai';
+import * as hud from './hud';
+import * as profiles from './profiles';
+import * as packs from './packs';
+import * as shots from './screenshots';
+import * as servers from './servers';
+import * as backups from './backups';
+import * as diag from './diagnostics';
+import { usage } from './storage';
+import { notify, listNotifications, markAllRead, clearNotifications, setNotifier } from './notifications';
+import { dataRoot, ensureDir } from './paths';
 
 export function registerIpc(getWin: () => BrowserWindow | null) {
   const send = (ch: string, data: unknown) => getWin()?.webContents.send(ch, data);
   const installs = new Map<string, AbortController>();
+  setNotifier((n) => send('notify:new', n));
+  const bgDataUrl = (file: string) => {
+    const f = path.join(dataRoot(), file);
+    if (!file || !fs.existsSync(f)) return null;
+    const ext = path.extname(f).slice(1).toLowerCase().replace('jpg', 'jpeg');
+    return `data:image/${ext};base64,${fs.readFileSync(f).toString('base64')}`;
+  };
 
   const handlers: Record<string, (...a: any[]) => any> = {
     'settings:get': () => getSettings(),
@@ -41,13 +59,15 @@ export function registerIpc(getWin: () => BrowserWindow | null) {
       try {
         await installInstance(i, (stage, done, total) => send('install:progress', { id, stage, done, total }), ctl.signal);
         inst.markInstalled(id);
-      } finally { installs.delete(id); }
+      } catch (e: any) { notify('install', 'Installation failed', e.message, true); throw e; } finally { installs.delete(id); }
     },
     'instances:cancelInstall': (id: string) => installs.get(id)?.abort(),
 
-    'game:launch': async (id: string) => {
+    'game:launch': async (id: string, quickPlay?: string) => {
       const i = inst.getInstance(id);
       if (!i.installed) throw new Error('Install this instance first.');
+      const pend = await profiles.applyPending(id);
+      if (pend) send('profile:applied', { id });
       const settings = getSettings();
       const v = await getVersionJson(i.mc_version);
       const needMajor: number = v.javaVersion?.majorVersion ?? 8;
@@ -58,11 +78,14 @@ export function registerIpc(getWin: () => BrowserWindow | null) {
       const creds = await auth.getActiveCredentials();
       const extra = `${settings.defaultJvmArgs} ${i.jvm_args ?? ''}`.split(/\s+/).filter(Boolean);
       await launch(
-        { id, mc_version: i.mc_version, loader: i.loader, loader_version: i.loader_version, ramMb, javaPath: java.path, extraJvm: extra },
+        { id, mc_version: i.mc_version, loader: i.loader, loader_version: i.loader_version, ramMb: (inst.getInstance(id).ram_mb || ramMb), javaPath: java.path, extraJvm: extra, quickPlay: typeof quickPlay === 'string' && /^[a-z0-9.\-_:]{1,130}$/i.test(quickPlay) ? quickPlay : undefined },
         creds,
         {
           log: (line) => send('game:log', { id, line }),
-          exit: (code, crashReport, hint) => send('game:exit', { id, code, crashReport, hint })
+          exit: (code, crashReport, hint) => {
+            send('game:exit', { id, code, crashReport, hint });
+            if (code !== 0) notify('crash', `Minecraft closed unexpectedly (${inst.getInstance(id).name})`, hint ?? 'Open Diagnostics to see possible causes.', true);
+          }
         }
       );
       inst.markPlayed(id);
@@ -118,6 +141,98 @@ export function registerIpc(getWin: () => BrowserWindow | null) {
     'ai:clear': () => ai.clearHistory(),
     'ai:setKey': (key: string) => ai.setAiKey(key.trim()),
     'ai:hasKey': () => ai.hasAiKey(),
+    'win:minimize': () => getWin()?.minimize(),
+    'win:close': () => getWin()?.close(),
+
+    'hud:get': (id: string) => hud.readHud(id),
+    'hud:set': (id: string, cfg: unknown) => hud.writeHud(id, cfg),
+    'hud:themes': () => hud.THEMES.map((t) => ({ id: t.id, name: t.name })),
+    'hud:theme': (id: string) => hud.buildTheme(id),
+    'hud:status': (id: string) => hud.modStatus(id),
+    'hud:install': async (id: string) => { if (isRunning(id)) throw new Error('Close Minecraft first.'); return hud.installHudMod(id); },
+    'hud:export': async (cfg: unknown) => {
+      const r = await dialog.showSaveDialog({ defaultPath: 'nova-hud-layout.json', filters: [{ name: 'JSON', extensions: ['json'] }] });
+      if (r.canceled || !r.filePath) return false;
+      fs.writeFileSync(r.filePath, JSON.stringify(hud.sanitizeHud(cfg), null, 2)); return true;
+    },
+    'hud:import': async () => {
+      const r = await dialog.showOpenDialog({ properties: ['openFile'], filters: [{ name: 'JSON', extensions: ['json'] }] });
+      if (r.canceled || !r.filePaths[0]) return null;
+      if (fs.statSync(r.filePaths[0]).size > 262144) throw new Error('File is too large to be a HUD layout.');
+      return hud.sanitizeHud(JSON.parse(fs.readFileSync(r.filePaths[0], 'utf8')));
+    },
+
+    'profiles:list': () => profiles.listProfiles(),
+    'profiles:state': (id: string) => ({ active: profiles.activeProfile(id), pending: profiles.pendingProfile(id) }),
+    'profiles:preview': (id: string, profileId: string) => profiles.preview(id, profileId),
+    'profiles:apply': (id: string, profileId: string) => profiles.apply(id, profileId),
+    'profiles:save': (p: unknown) => profiles.saveCustom(p),
+    'profiles:delete': (id: string) => profiles.deleteCustom(id),
+    'profiles:duplicate': (id: string) => profiles.duplicate(id),
+    'profiles:fromCurrent': (instanceId: string, name: string) => profiles.fromCurrent(instanceId, name),
+    'profiles:recommend': (instanceId: string, mode?: string) => profiles.recommend(instanceId, mode),
+    'profiles:export': async (id: string) => {
+      const r = await dialog.showSaveDialog({ defaultPath: 'nova-profile.json', filters: [{ name: 'NOVA profile', extensions: ['json'] }] });
+      if (r.canceled || !r.filePath) return false;
+      fs.writeFileSync(r.filePath, profiles.exportProfile(id)); return true;
+    },
+    'profiles:inspectFile': async () => {
+      const r = await dialog.showOpenDialog({ properties: ['openFile'], filters: [{ name: 'NOVA profile', extensions: ['json'] }] });
+      if (r.canceled || !r.filePaths[0]) return null;
+      return profiles.parseImport(fs.readFileSync(r.filePaths[0], 'utf8'));  // inspected only; nothing is applied or installed
+    },
+    'profiles:inspectUrl': (url: string) => profiles.importFromUrl(url),
+
+    'packs:list': (id: string) => packs.listResourcePacks(id),
+    'packs:enable': (id: string, file: string, on: boolean) => packs.setPackEnabled(id, file, on),
+    'packs:move': (id: string, file: string, delta: -1 | 1) => packs.movePack(id, file, delta),
+    'packs:import': async (id: string, kind: packs.PackKind) => {
+      const r = await dialog.showOpenDialog({ properties: ['openFile', 'multiSelections'], filters: [{ name: 'Zip', extensions: ['zip'] }] });
+      const res = { added: [] as string[], errors: [] as string[] };
+      for (const f of r.filePaths ?? []) { try { res.added.push(packs.importPack(id, kind, f)); } catch (e: any) { res.errors.push(e.message); } }
+      return res;
+    },
+    'packs:delete': (id: string, kind: packs.PackKind, file: string) => packs.deletePack(id, kind, file),
+    'packs:openFolder': (id: string, kind: packs.PackKind) => shell.openPath(path.join(dataRoot(), 'instances', id, 'minecraft', kind === 'resourcepack' ? 'resourcepacks' : 'shaderpacks')),
+    'shaders:list': (id: string) => packs.listShaders(id),
+    'shaders:set': (id: string, file: string | null) => packs.setShader(id, file),
+
+    'shots:list': (id: string, page: number) => shots.listScreenshots(id, page),
+    'shots:full': (id: string, name: string) => shots.screenshotFull(id, name),
+    'shots:open': (id: string, name: string) => shots.openScreenshot(id, name),
+    'shots:reveal': (id: string, name: string) => shots.revealScreenshot(id, name),
+    'shots:delete': (id: string, name: string) => shots.trashScreenshot(id, name),
+
+    'servers:list': () => servers.listServers(),
+    'servers:save': (s: any) => servers.saveServer(s),
+    'servers:delete': (id: number) => servers.deleteServer(id),
+    'servers:ping': (address: string) => servers.pingServer(address),
+
+    'backups:list': (id: string) => backups.listBackups(id),
+    'backups:create': (id: string, name: string, comps: backups.Component[]) => backups.createBackup(id, name, comps),
+    'backups:restore': (backupId: number) => backups.restoreBackup(backupId),
+    'backups:delete': (backupId: number) => backups.deleteBackup(backupId),
+    'backups:rename': (backupId: number, name: string) => backups.renameBackup(backupId, name),
+
+    'diag:list': (id: string) => diag.listReports(id),
+    'diag:run': (id: string, name: string) => diag.diagnose(id, name),
+    'diag:raw': (id: string, name: string) => diag.rawReport(id, name),
+    'storage:usage': () => usage(),
+
+    'notify:list': () => listNotifications(),
+    'notify:read': () => markAllRead(),
+    'notify:clear': () => clearNotifications(),
+
+    'bg:get': () => bgDataUrl(getSettings().bgImage),
+    'bg:pick': async () => {
+      const r = await dialog.showOpenDialog({ properties: ['openFile'], filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp'] }] });
+      if (r.canceled || !r.filePaths[0]) return null;
+      if (fs.statSync(r.filePaths[0]).size > 12 * 1024 * 1024) throw new Error('Pick an image under 12 MB.');
+      const name = 'background' + path.extname(r.filePaths[0]).toLowerCase();
+      ensureDir(dataRoot()); fs.copyFileSync(r.filePaths[0], path.join(dataRoot(), name));
+      setSettings({ bgImage: name }); return bgDataUrl(name);
+    },
+    'bg:clear': () => { const s = getSettings(); if (s.bgImage) fs.rmSync(path.join(dataRoot(), path.basename(s.bgImage)), { force: true }); setSettings({ bgImage: '' }); },
     'shell:open': (url: string) => { if (url.startsWith('https://')) return shell.openExternal(url); }
   };
 
