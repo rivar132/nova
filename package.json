@@ -6,9 +6,9 @@
   "author": "NOVA",
   "main": "dist-electron/main.js",
   "scripts": {
-    "dev": "concurrently -k \"vite\" \"tsc -w -p tsconfig.electron.json\" \"wait-on tcp:5173 dist-electron/main.js && cross-env NODE_ENV=development electron .\"",
+    "dev": "concurrently -k \"vite\" \"esbuild electron/main.ts electron/preload.ts --bundle --platform=node --target=node20 --format=cjs --outdir=dist-electron --sourcemap --external:electron --external:better-sqlite3 --external:systeminformation --external:adm-zip --watch\" \"wait-on tcp:5173 dist-electron/main.js && cross-env NODE_ENV=development electron .\"",
     "build:renderer": "vite build",
-    "build:electron": "tsc -p tsconfig.electron.json",
+    "build:electron": "esbuild electron/main.ts electron/preload.ts --bundle --platform=node --target=node20 --format=cjs --outdir=dist-electron --sourcemap --external:electron --external:better-sqlite3 --external:systeminformation --external:adm-zip",
     "build": "npm run build:renderer && npm run build:electron",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.electron.json",
     "start": "npm run build && electron .",
@@ -17,10 +17,10 @@
   },
   "dependencies": {
     "adm-zip": "^0.5.16",
-    "archiver": "^7.0.1",
     "better-sqlite3": "^11.7.0",
-    "extract-zip": "^2.0.1",
-    "systeminformation": "^5.23.5"
+    "systeminformation": "^5.23.5",
+    "bindings": "^1.5.0",
+    "file-uri-to-path": "^1.0.0"
   },
   "devDependencies": {
     "@types/adm-zip": "^0.5.7",
@@ -38,7 +38,10 @@
     "react-dom": "^18.3.1",
     "typescript": "^5.6.3",
     "vite": "^5.4.11",
-    "wait-on": "^8.0.1"
+    "wait-on": "^8.0.1",
+    "archiver": "^7.0.1",
+    "extract-zip": "^2.0.1",
+    "esbuild": "^0.25.0"
   },
   "build": {
     "appId": "gg.nova.client",

@@ -21,6 +21,10 @@ The in-game HUD is a separate Fabric mod in `fabric-mod/`. The GitHub workflow b
 - To build it yourself: Java 21 and Gradle 9.2.1, then `cd fabric-mod` and `gradle build`.
 - In game, press **Right Shift** to open the HUD editor (drag, +/- size, B/D/S/C for background, border, shadow, color). Changes made in the launcher reach a running game within a second.
 
+## How the launcher is packaged
+
+The main process is bundled into one file with esbuild (`npm run build:electron`), so libraries like archiver live inside it. Only four packages stay outside the bundle (`electron`, `better-sqlite3`, `systeminformation`, `adm-zip`). This avoids "Cannot find module" errors in the installed app.
+
 ## Window and themes
 
 NOVA uses its own frameless window with rounded corners and its own minimize and close buttons. The window has a fixed size (a transparent window cannot be resized on Windows). Settings > Appearance has the Liquid Glass theme, accent color and your own background image.
