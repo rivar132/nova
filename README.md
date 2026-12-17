@@ -13,6 +13,10 @@ Electron + React + TypeScript + SQLite Minecraft launcher for Windows 10/11.
 
 No PC set up for Node? Push this folder to a GitHub repo and run the "Build Windows installer" workflow (Actions tab). The installer appears as a downloadable artifact.
 
+## One-step updates (GitHub)
+
+Uploading files to the repo's `main` branch now starts the build by itself. When it finishes (about 6 minutes), the installer is on the repo's **Releases** page under "Latest installer", as a normal download. No Actions page, no zip.
+
 ## Building the HUD mod (Fabric, Minecraft 1.21.11)
 
 The in-game HUD is a separate Fabric mod in `fabric-mod/`. The GitHub workflow builds it first, copies the jar into the installer, and uploads it as its own artifact (`nova-hud-mod`). NOVA then installs it into an instance for you (PvP HUD page > Install HUD mod, or by switching to any PvP profile). It also installs Fabric API automatically.

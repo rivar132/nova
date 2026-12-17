@@ -21,7 +21,7 @@ export interface Notice { id: number; kind: string; title: string; body: string;
 export interface Ctx {
   instances: Instance[]; selectedId: string | null; selected: Instance | null;
   select: (id: string) => void; refresh: () => Promise<void>;
-  accounts: Account[]; account: Account | null; signIn: (mode?: 'browser' | 'device') => Promise<void>; signingIn: boolean; authError: string | null;
+  accounts: Account[]; account: Account | null; signIn: (mode?: 'browser' | 'device' | 'pick') => Promise<void>; signingIn: boolean; authError: string | null;
   settings: Settings; saveSettings: (p: Partial<Settings>) => Promise<void>;
   go: (page: string) => void; notices: Notice[]; refreshBg: () => Promise<void>; hasBg: boolean;
 }

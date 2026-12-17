@@ -61,7 +61,15 @@ async function minecraftFromMsToken(msAccess: string) {
     throw new Error(`Xbox security token failed (code ${xsts.XErr ?? 'unknown'}).`);
   }
   const uhs = xsts.DisplayClaims.xui[0].uhs;
-  const mc = await post('https://api.minecraftservices.com/authentication/login_with_xbox', { identityToken: `XBL3.0 x=${uhs};${xsts.Token}` });
+  const mcRes = await fetch('https://api.minecraftservices.com/authentication/login_with_xbox', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({ identityToken: `XBL3.0 x=${uhs};${xsts.Token}` })
+  });
+  if (mcRes.status === 403) {
+    let id = ''; try { id = clientId(); } catch { /* ignore */ }
+    throw new Error(`Microsoft sign-in worked, but Mojang is rejecting this app ID${id ? ` (${id})` : ''}. It must be exactly the Application (client) ID you submitted at aka.ms/mce-reviewappid, and approvals can take many hours to start working. If your approval email is less than a day old, wait and try again.`);
+  }
+  const mc: any = await mcRes.json().catch(() => ({}));
   if (!mc.access_token) throw new Error('Minecraft services rejected the login. Your Azure app may not be approved for Minecraft yet (see README).');
 
   const auth = { Authorization: `Bearer ${mc.access_token}` };
@@ -137,7 +145,7 @@ const DONE_PAGE = (ok: boolean, msg: string) => `<!doctype html><meta charset="u
 <div style="text-align:center;padding:40px;border-radius:20px;background:#1c1b25;border:1px solid #2e2c3b"><div style="font-size:42px">${ok ? '&#10003;' : '&#9888;'}</div>
 <h2 style="margin:8px 0">${ok ? 'Signed in' : 'Sign-in problem'}</h2><div style="color:#8c8aa0">${msg}</div></div></body>`;
 
-export async function loginBrowser(): Promise<AccountView> {
+export async function loginBrowser(pickAccount = false): Promise<AccountView> {
   const cid = clientId();
   const verifier = crypto.randomBytes(32).toString('base64url');
   const challenge = crypto.createHash('sha256').update(verifier).digest('base64url');
@@ -163,7 +171,7 @@ export async function loginBrowser(): Promise<AccountView> {
       redirect = `http://localhost:${(server.address() as AddressInfo).port}`;
       shell.openExternal(`${TENANT}/authorize?` + new URLSearchParams({
         client_id: cid, response_type: 'code', redirect_uri: redirect, response_mode: 'query', scope: SCOPE,
-        state, code_challenge: challenge, code_challenge_method: 'S256', prompt: 'select_account'
+        state, code_challenge: challenge, code_challenge_method: 'S256', ...(pickAccount ? { prompt: 'select_account' } : {})
       }).toString());
     });
   });

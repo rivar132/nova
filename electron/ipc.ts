@@ -104,7 +104,7 @@ export function registerIpc(getWin: () => BrowserWindow | null) {
     },
 
     'auth:list': () => auth.listAccounts(),
-    'auth:login': (mode?: string) => (mode === 'device' ? auth.login((p) => send('auth:prompt', p)) : auth.loginBrowser()),
+    'auth:login': (mode?: string) => (mode === 'device' ? auth.login((p) => send('auth:prompt', p)) : auth.loginBrowser(mode === 'pick')),
     'auth:cancel': () => auth.cancelLogin(),
     'auth:builtin': () => auth.hasBuiltInClientId(),
     'auth:select': (uuid) => auth.selectAccount(uuid),

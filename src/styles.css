@@ -131,3 +131,4 @@ input:focus, select:focus, .btn:focus-visible, .nav:focus-visible { outline:2px 
 .stat { display:grid; grid-template-columns:140px 1fr 80px; gap:10px; align-items:center; padding:3px 0; font-size:13px; } .stat .bar { margin:0; }
 .sicon { width:56px; height:56px; border-radius:10px; image-rendering:pixelated; background:var(--panel2); flex:none; }
 .dotl { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:6px; background:var(--muted); } .dotl.on { background:#4ade80; } .dotl.off { background:var(--danger); }
+.inline .swatch { flex:none; }

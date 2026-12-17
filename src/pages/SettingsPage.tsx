@@ -58,7 +58,7 @@ export default function SettingsPage({ ctx }: { ctx: Ctx }) {
             <span className="actions">{!a.active && <button className="btn small" onClick={() => call('auth:select', a.uuid).then(ctx.refresh)}>Use</button>}
               <button className="btn small danger" onClick={() => call('auth:logout', a.uuid).then(ctx.refresh)}>Sign out</button></span></div>
         ))}
-        <div className="actions"><button className="btn primary" onClick={() => ctx.signIn()} disabled={ctx.signingIn}>{ctx.accounts.length ? 'Add another account' : 'Sign in with Microsoft'}</button>
+        <div className="actions"><button className="btn primary" onClick={() => ctx.signIn(ctx.accounts.length ? 'pick' : 'browser')} disabled={ctx.signingIn}>{ctx.accounts.length ? 'Add another account' : 'Sign in with Microsoft'}</button>
           <button className="btn" onClick={() => ctx.signIn('device')} disabled={ctx.signingIn}>Sign in with a code instead</button></div>
         <details style={{ marginTop: 10 }}><summary className="small muted">Advanced: use my own Azure app (client) ID</summary>
           <div className="inline"><input value={clientId} onChange={(e) => setClientId(e.target.value)} placeholder="00000000-0000-0000-0000-000000000000" />
