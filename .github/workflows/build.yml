@@ -1,6 +1,10 @@
 name: Build Windows installer
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: windows-latest
@@ -43,3 +47,12 @@ jobs:
         with:
           name: nova-client-installer
           path: release/*.exe
+
+      - name: Publish installer to Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest-build
+          name: Latest installer
+          body: Newest NOVA CLIENT installer. Download the .exe below.
+          files: release/*.exe
+          prerelease: false
