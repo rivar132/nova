@@ -27,7 +27,7 @@ The in-game HUD is a separate Fabric mod in `fabric-mod/`. The GitHub workflow b
 
 ## How the launcher is packaged
 
-The main process is bundled into one file with esbuild (`npm run build:electron`), so libraries like archiver live inside it. Only four packages stay outside the bundle (`electron`, `better-sqlite3`, `systeminformation`, `adm-zip`). This avoids "Cannot find module" errors in the installed app.
+The main process is bundled into one file with esbuild (`npm run build:electron`), so libraries like archiver live inside it. Only a few packages stay outside the bundle (`electron`, `sql.js`, `systeminformation`, `adm-zip`). None of them need compiling, so the Windows build cannot fail on missing C++ tools. The database is sql.js (SQLite as WebAssembly), saved to `nova2.db` in the app data folder. This avoids "Cannot find module" errors in the installed app.
 
 ## Window and themes
 
@@ -65,6 +65,5 @@ Never use another launcher's ID. It is not yours to use and gets that launcher's
 
 ## Troubleshooting
 
-- `better-sqlite3` build errors: install Visual Studio Build Tools ("Desktop development with C++"), then `npm install` again.
 - "Java 21 was not found": Settings > Install Java 21.
 - Login fails at the Minecraft step: your Azure app is not approved yet (see above).

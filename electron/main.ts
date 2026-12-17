@@ -1,7 +1,7 @@
 import { app, BrowserWindow, Menu, Tray, nativeImage, screen, shell } from 'electron';
 import fs from 'fs';
 import path from 'path';
-import { getDb, getSettings } from './db';
+import { initDb, flushDb, getSettings } from './db';
 import { registerIpc } from './ipc';
 import { startScheduler } from './backups';
 
@@ -42,13 +42,13 @@ function createWindow() {
 
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
     Menu.setApplicationMenu(null);
-    getDb();
+    await initDb();
     registerIpc(() => win);
     createWindow();
     startScheduler();
   });
-  app.on('before-quit', () => { quitting = true; });
+  app.on('before-quit', () => { quitting = true; flushDb(); });
   app.on('window-all-closed', () => app.quit());
 }

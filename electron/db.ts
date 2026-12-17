@@ -1,8 +1,73 @@
-import Database from 'better-sqlite3';
+import initSqlJs, { Database as SqlDb } from 'sql.js';
+import fs from 'fs';
 import path from 'path';
 import { dataRoot, ensureDir } from './paths';
 
-let db: Database.Database | null = null;
+/**
+ * Small wrapper that gives sql.js (SQLite compiled to WebAssembly, so nothing to compile on install)
+ * the subset of the better-sqlite3 API the app uses. The database lives in memory and is saved to disk
+ * a moment after every change, and again when the app quits.
+ */
+export class Db {
+  private dirty = false;
+  private timer: NodeJS.Timeout | null = null;
+  constructor(private raw: SqlDb, private file: string) {}
+
+  private params(p: unknown[]): any[] { return p.map((v) => (v === undefined ? null : typeof v === 'boolean' ? (v ? 1 : 0) : v)); }
+  private touch() {
+    this.dirty = true;
+    if (!this.timer) this.timer = setTimeout(() => { this.timer = null; this.flush(); }, 300);
+  }
+  exec(sql: string) { this.raw.exec(sql); this.touch(); }
+  pragma(text: string, opts?: { simple?: boolean }): any {
+    const r = this.raw.exec(`PRAGMA ${text}`);
+    if (!/=/.test(text)) { if (opts?.simple) return r[0]?.values[0]?.[0]; return r[0]?.values; }
+    this.touch();
+  }
+  prepare(sql: string) {
+    return {
+      run: (...p: unknown[]) => this.run(sql, p),
+      get: (...p: unknown[]): any => this.query(sql, p, 1)[0],
+      all: (...p: unknown[]): any[] => this.query(sql, p)
+    };
+  }
+  transaction<F extends (...a: any[]) => any>(fn: F): F {
+    return ((...a: any[]) => {
+      this.raw.exec('BEGIN');
+      try { const r = fn(...a); this.raw.exec('COMMIT'); this.touch(); return r; }
+      catch (e) { try { this.raw.exec('ROLLBACK'); } catch { /* already rolled back */ } throw e; }
+    }) as F;
+  }
+  private run(sql: string, p: unknown[]) {
+    const st = this.raw.prepare(sql);
+    try { st.run(this.params(p)); } finally { st.free(); }
+    const changes = this.raw.getRowsModified();
+    const id = Number(this.raw.exec('SELECT last_insert_rowid()')[0].values[0][0]);
+    this.touch();
+    return { changes, lastInsertRowid: id };
+  }
+  private query(sql: string, p: unknown[], limit?: number): any[] {
+    const st = this.raw.prepare(sql);
+    try {
+      st.bind(this.params(p));
+      const out: any[] = [];
+      while (st.step()) { out.push(st.getAsObject()); if (limit && out.length >= limit) break; }
+      return out;
+    } finally { st.free(); }
+  }
+  flush() {
+    if (this.timer) { clearTimeout(this.timer); this.timer = null; }
+    if (!this.dirty) return;
+    const data = this.raw.export();           // export() resets per-connection pragmas
+    this.raw.exec('PRAGMA foreign_keys = ON');
+    fs.mkdirSync(path.dirname(this.file), { recursive: true });
+    fs.writeFileSync(this.file + '.part', Buffer.from(data));
+    fs.renameSync(this.file + '.part', this.file);
+    this.dirty = false;
+  }
+}
+
+let db: Db | null = null;
 
 // Append new migrations to the end. Never edit an existing entry.
 const MIGRATIONS: string[] = [
@@ -51,21 +116,26 @@ const MIGRATIONS: string[] = [
    );`
 ];
 
-export function getDb(): Database.Database {
+export async function initDb(): Promise<Db> {
   if (db) return db;
-  const file = path.join(ensureDir(dataRoot()), 'nova.db');
-  db = new Database(file);
-  db.pragma('journal_mode = WAL');
-  db.pragma('foreign_keys = ON');
-  const current = db.pragma('user_version', { simple: true }) as number;
+  const SQL = await initSqlJs();
+  const file = path.join(ensureDir(dataRoot()), 'nova2.db');
+  const raw = new SQL.Database(fs.existsSync(file) ? fs.readFileSync(file) : undefined);
+  const d = new Db(raw, file);
+  d.pragma('foreign_keys = ON');
+  const current = (d.pragma('user_version', { simple: true }) as number) ?? 0;
   for (let v = current; v < MIGRATIONS.length; v++) {
-    db.transaction(() => {
-      db!.exec(MIGRATIONS[v]);
-      db!.pragma(`user_version = ${v + 1}`);
-    })();
+    d.transaction(() => { d.exec(MIGRATIONS[v]); d.pragma(`user_version = ${v + 1}`); })();
   }
+  d.flush();
+  db = d;
+  return d;
+}
+export function getDb(): Db {
+  if (!db) throw new Error('Database is not ready yet.');
   return db;
 }
+export const flushDb = () => db?.flush();
 
 export const DEFAULT_SETTINGS = {
   theme: 'nova-purple',
