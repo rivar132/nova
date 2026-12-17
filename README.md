@@ -1,4 +1,4 @@
-# NOVA CLIENT (Milestones 1 to 5)
+# NOVA CLIENT
 
 Electron + React + TypeScript + SQLite Minecraft launcher for Windows 10/11.
 
@@ -29,39 +29,27 @@ The main process is bundled into one file with esbuild (`npm run build:electron`
 
 NOVA uses its own frameless window with rounded corners and its own minimize and close buttons. The window has a fixed size (a transparent window cannot be resized on Windows). Settings > Appearance has the Liquid Glass theme, accent color and your own background image.
 
-## Microsoft login setup (required to launch the game)
+## Microsoft sign-in (set up once by whoever builds NOVA)
 
-NOVA signs in with Microsoft's "device code" method. You get a short code, type it on microsoft.com, and NOVA never sees your password. It needs an app registration that you own (free).
+Players just click **Sign in with Microsoft**, pick their account in the browser, and are done. For that to work, the build must contain a **Mojang-approved app ID**. You do this once:
 
-### Part 1: Register the app in Azure
-1. Go to https://portal.azure.com and sign in with any Microsoft account. (A free account works. If it asks you to create an Azure account, you can skip paid services.)
-2. Search for **App registrations** in the top search bar and open it.
-3. Click **New registration**.
-4. Name: `NOVA CLIENT`.
-5. Supported account types: choose **Personal Microsoft accounts only**. (If you do not see this option, pick the "Accounts in any organizational directory and personal Microsoft accounts" option.)
-6. Leave Redirect URI empty. Click **Register**.
-7. On the Overview page, copy the **Application (client) ID**. It looks like `xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx`.
-8. In the left menu click **Authentication**. Scroll to **Advanced settings**, set **Allow public client flows** to **Yes**, and click **Save**.
+1. **Register the app.** portal.azure.com > App registrations > New registration. Name it anything without "Minecraft" or "Mojang" in it. Account type: **Personal Microsoft accounts only**.
+2. **Add the redirect.** Authentication > Add a platform > **Mobile and desktop applications** > add `http://localhost` > Configure. Then under Advanced settings set **Allow public client flows** to **Yes** and Save.
+3. **Get approved.** Submit the Application (client) ID and Directory (tenant) ID at https://aka.ms/mce-reviewappid. Mojang reviews weekly and emails you ("AppID Review Complete"). Use the **Application (client) ID**, not the Object ID.
+4. **Put the ID in the build.** In the GitHub repo open `resources/auth.json`, click the pencil, and set it to `{ "clientId": "YOUR-APPLICATION-CLIENT-ID" }`, then commit and re-run the build workflow. The ID is not a secret.
 
-### Part 2: Get Mojang's approval
-New apps are blocked from Minecraft services until Mojang approves them. Without this, sign-in succeeds at Microsoft but fails at the Minecraft step.
-1. Open https://aka.ms/AppRegInfo and fill in the form with your Application (client) ID, a short description (a personal Minecraft launcher), and your email.
-2. Approval can take from a few days to a couple of weeks. You will get an email.
+For testing without rebuilding, paste the ID in NOVA at Settings > Microsoft account > Advanced.
 
-### Part 3: Sign in inside NOVA
-1. Open NOVA CLIENT > **Settings** > **Microsoft login**.
-2. Paste the Application (client) ID and click **Save**.
-3. Click **Sign in with Microsoft** (bottom of the sidebar, or **Add account** in Settings).
-4. A window shows a code and your browser opens to microsoft.com/link. Type the code and approve with your Minecraft account.
-5. NOVA checks that the account owns Minecraft: Java Edition. Your name appears in the sidebar when it works.
+If the browser sign-in ever fails at the redirect step, **Sign in with a code instead** works without the redirect.
 
-### If sign-in fails
-- "No Microsoft app (client) ID is set": do Part 3 step 2.
-- Error mentioning public client or `invalid_client`: redo Part 1 step 8.
-- "Minecraft services rejected the login": your app is not approved yet (Part 2). Wait for the email.
-- "does not own Minecraft: Java Edition": sign in with the account that bought Java Edition. Bedrock-only accounts will not work.
-- "no Xbox profile": go to xbox.com, sign in once, create a gamertag, and retry.
-- Child accounts need to be added to a Microsoft family by an adult first.
+Never use another launcher's ID. It is not yours to use and gets that launcher's users in trouble.
+
+### Sign-in errors
+- `HTTP 403 ... login_with_xbox` / "Invalid app registration": the ID is not on Mojang's allow list yet, or the ID in NOVA is not the one you submitted. After approval, give it some hours to take effect.
+- `AADSTS50011` (redirect mismatch): add `http://localhost` as in step 2, or use the code sign-in.
+- `AADSTS70002` / public client: turn on "Allow public client flows".
+- "does not own Minecraft: Java Edition": use the account that bought Java Edition.
+- "no Xbox profile": sign in once at xbox.com and create a gamertag.
 
 ## First run
 

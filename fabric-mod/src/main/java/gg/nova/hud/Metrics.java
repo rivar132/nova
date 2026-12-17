@@ -8,7 +8,7 @@ import java.lang.management.ManagementFactory;
 final class Metrics {
     private Metrics() {}
 
-    private static final long[] FRAMES = new long[240];
+    private static final long[] FRAMES = new long[2400];
     private static int fi, fc;
     private static long last;
 
@@ -34,6 +34,34 @@ final class Metrics {
         long sum = 0;
         for (int i = 0; i < fc; i++) sum += FRAMES[i];
         return sum / (float) fc / 1_000_000f;
+    }
+
+    /** 99th percentile frame time (ms): the "worst 1%" frames. Allocates a copy, so only call a few times a minute. */
+    static float p99FrameMs() {
+        if (fc < 30) return 0;
+        long[] c = java.util.Arrays.copyOf(FRAMES, fc);
+        java.util.Arrays.sort(c);
+        return c[Math.min(c.length - 1, (int) (c.length * 0.99))] / 1_000_000f;
+    }
+
+    private static long gcPrevMs, gcPrevAt;
+
+    /** Share of wall-clock time spent in garbage collection since the previous call, in percent. */
+    static float gcPercent() {
+        long ms = 0;
+        for (var b : ManagementFactory.getGarbageCollectorMXBeans()) {
+            long t = b.getCollectionTime();
+            if (t > 0) ms += t;
+        }
+        long now = System.nanoTime();
+        float pct = 0;
+        if (gcPrevAt != 0) {
+            long dt = (now - gcPrevAt) / 1_000_000L;
+            if (dt > 0) pct = (ms - gcPrevMs) * 100f / dt;
+        }
+        gcPrevMs = ms;
+        gcPrevAt = now;
+        return Math.max(0f, pct);
     }
 
     static final class ClickCounter {

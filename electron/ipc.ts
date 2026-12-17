@@ -18,6 +18,9 @@ import * as packs from './packs';
 import * as shots from './screenshots';
 import * as servers from './servers';
 import * as backups from './backups';
+import { importMrpack } from './mrpack';
+import { exportInstance, importInstance } from './portability';
+import * as gs from './gamesettings';
 import * as diag from './diagnostics';
 import { usage } from './storage';
 import { notify, listNotifications, markAllRead, clearNotifications, setNotifier } from './notifications';
@@ -90,6 +93,7 @@ export function registerIpc(getWin: () => BrowserWindow | null) {
       );
       inst.markPlayed(id);
       send('game:started', { id });
+      if (settings.closeOnLaunch) getWin()?.minimize();
     },
     'game:stop': (id: string) => stop(id),
     'game:running': (id: string) => isRunning(id),
@@ -100,7 +104,9 @@ export function registerIpc(getWin: () => BrowserWindow | null) {
     },
 
     'auth:list': () => auth.listAccounts(),
-    'auth:login': () => auth.login((p) => send('auth:prompt', p)),
+    'auth:login': (mode?: string) => (mode === 'device' ? auth.login((p) => send('auth:prompt', p)) : auth.loginBrowser()),
+    'auth:cancel': () => auth.cancelLogin(),
+    'auth:builtin': () => auth.hasBuiltInClientId(),
     'auth:select': (uuid) => auth.selectAccount(uuid),
     'auth:logout': (uuid) => auth.logout(uuid),
     'modrinth:search': (q) => mr.search(q),
@@ -141,6 +147,25 @@ export function registerIpc(getWin: () => BrowserWindow | null) {
     'ai:clear': () => ai.clearHistory(),
     'ai:setKey': (key: string) => ai.setAiKey(key.trim()),
     'ai:hasKey': () => ai.hasAiKey(),
+    'instances:changeVersion': (id: string, p: any) => { if (isRunning(id)) throw new Error('Close the game first.'); mr.backupMods(id, 'before-version-change'); return inst.changeVersion(id, p); },
+    'instances:importMrpack': async () => {
+      const r = await dialog.showOpenDialog({ properties: ['openFile'], filters: [{ name: 'Modrinth modpack', extensions: ['mrpack', 'zip'] }] });
+      if (r.canceled || !r.filePaths[0]) return null;
+      try { return await importMrpack(r.filePaths[0], (stage, done, total) => send('install:progress', { id: 'mrpack', stage, done, total })); }
+      catch (e: any) { notify('install', 'Modpack import failed', e.message, true); throw e; }
+    },
+    'instances:exportZip': async (id: string) => {
+      const r = await dialog.showSaveDialog({ defaultPath: `${inst.getInstance(id).name}.nova-instance.zip`, filters: [{ name: 'Zip', extensions: ['zip'] }] });
+      if (r.canceled || !r.filePath) return false;
+      await exportInstance(id, r.filePath); return true;
+    },
+    'instances:importZip': async () => {
+      const r = await dialog.showOpenDialog({ properties: ['openFile'], filters: [{ name: 'NOVA instance', extensions: ['zip'] }] });
+      if (r.canceled || !r.filePaths[0]) return null;
+      return importInstance(r.filePaths[0]);
+    },
+    'gamesettings:get': (id: string) => gs.getGameSettings(id),
+    'gamesettings:set': (id: string, v: Record<string, string | number | boolean>) => gs.setGameSettings(id, v),
     'win:minimize': () => getWin()?.minimize(),
     'win:close': () => getWin()?.close(),
 

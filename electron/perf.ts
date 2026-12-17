@@ -215,13 +215,24 @@ export function restoreSnapshot(snapshotId: number) {
 
 // ---------- Analysis (evidence-based, no fake measurements) ----------
 
-export interface Finding { severity: 'info' | 'warn' | 'issue'; title: string; detail: string; evidence: 'config' | 'log' | 'hardware' }
+export interface Finding { severity: 'info' | 'warn' | 'issue'; title: string; detail: string; evidence: 'config' | 'log' | 'hardware' | 'measured' }
 
 export function readLogTail(instanceId: string, bytes = 2_000_000): string {
   const f = path.join(gameDir(instanceId), 'logs', 'latest.log');
   if (!fs.existsSync(f)) return '';
   const st = fs.statSync(f); const fd = fs.openSync(f, 'r');
   try { const len = Math.min(bytes, st.size); const buf = Buffer.alloc(len); fs.readSync(fd, buf, 0, len, st.size - len); return buf.toString('utf8'); } finally { fs.closeSync(fd); }
+}
+
+export interface Metrics { ts: number; fps: number; avgFps: number; low1Fps: number; avgFrameMs: number; p99FrameMs: number; cpuPercent: number; heapUsedMb: number; heapMaxMb: number; gcPercent: number }
+export function readMetrics(instanceId: string): (Metrics & { ageMin: number }) | null {
+  try {
+    const f = path.join(gameDir(instanceId), 'nova-metrics.json');
+    if (!fs.existsSync(f)) return null;
+    const m = JSON.parse(fs.readFileSync(f, 'utf8')) as Metrics;
+    if (![m.ts, m.avgFps, m.cpuPercent, m.heapUsedMb, m.heapMaxMb].every((n) => typeof n === 'number' && isFinite(n))) return null;
+    return { ...m, ageMin: Math.round((Date.now() - m.ts) / 60000) };
+  } catch { return null; }
 }
 
 export async function analyze(instanceId: string) {
@@ -261,6 +272,20 @@ export async function analyze(instanceId: string) {
     for (const m of local) for (const issue of m.issues) add('warn', `${m.name}: ${issue}`, 'Detected from the mod file metadata.', 'config');
   }
 
+  const mx = readMetrics(instanceId);
+  if (mx && mx.ageMin < 24 * 60) {
+    const when = mx.ageMin < 2 ? 'just now' : `${mx.ageMin} min ago`;
+    const tag = `Measured by the HUD mod (${when}).`;
+    if (mx.avgFps < 60 && mx.cpuPercent >= 85) add('warn', `Low FPS with a busy CPU (${mx.avgFps} FPS, CPU ${mx.cpuPercent}%)`, `${tag} The processor was close to its limit while FPS was low, so this session looks CPU-limited. Lower simulation and render distance, and use the Maximum FPS or Potato profile. CPU is system-wide, so other programs count too.`, 'measured');
+    else if (mx.avgFps < 60 && mx.cpuPercent < 60) add('warn', `Low FPS without a busy CPU (${mx.avgFps} FPS, CPU ${mx.cpuPercent}%)`, `${tag} The CPU had headroom, so the limit may be the GPU, VSync or a frame cap. Lower shaders, graphics mode and render distance. This is a possible cause, not a confirmed one.`, 'measured');
+    if (mx.gcPercent >= 5) add('warn', `Garbage collection used ${mx.gcPercent.toFixed(1)}% of the time`, `${tag} A lot of time spent cleaning memory causes stutter. Try a different RAM amount (too small or too large can both do this) and fewer memory-heavy mods.`, 'measured');
+    if (mx.heapMaxMb > 0 && mx.heapUsedMb / mx.heapMaxMb > 0.9) add('warn', `Memory nearly full (${mx.heapUsedMb} of ${mx.heapMaxMb} MB)`, `${tag} Minecraft was close to its allocated memory. Raise the RAM allocation if your PC has room.`, 'measured');
+    if (mx.avgFps > 0 && mx.low1Fps > 0 && mx.low1Fps < mx.avgFps * 0.4) add('warn', `Uneven frame times (average ${mx.avgFps} FPS, worst 1% at ${mx.low1Fps} FPS)`, `${tag} Big dips like this feel like stutter. Common causes are chunk loading, garbage collection and background programs.`, 'measured');
+    if (!findings.some((f) => f.evidence === 'measured')) add('info', `Measured performance looks healthy (${mx.avgFps} FPS average, worst 1% at ${mx.low1Fps})`, tag, 'measured');
+  } else {
+    add('info', 'No measured performance data yet', 'Install the PvP HUD mod and play for a minute. NOVA then uses real FPS, frame-time, CPU and memory numbers instead of guessing.', 'measured');
+  }
+
   const log = readLogTail(instanceId);
   if (log) {
     const cant = (log.match(/Can't keep up!/g) ?? []).length;
@@ -272,7 +297,7 @@ export async function analyze(instanceId: string) {
   if (isIntegrated(hw)) add('info', 'Integrated graphics detected', 'On integrated GPUs, shaders and high render distances cost the most. The Potato or Maximum FPS profiles fit best.', 'hardware');
   if (hw.totalRamMb < 7000) add('warn', 'Low installed RAM', 'With under 8 GB, keep Minecraft near 2 to 3 GB and avoid shaders.', 'hardware');
 
-  return { hardware: { ...hw, tier, recommendedRamMb: recommendRamMb(hw.totalRamMb) }, findings, note: 'Findings are possible causes from settings, mod metadata and logs. They are not confirmed measurements. Live FPS and frame-time data arrives with the Fabric companion mod.' };
+  return { hardware: { ...hw, tier, recommendedRamMb: recommendRamMb(hw.totalRamMb) }, findings, note: 'Findings marked "measured" come from real numbers recorded by the HUD mod. The rest are possible causes read from settings, mod files and logs, not confirmed.' };
 }
 
 export function crashSummary(instanceId: string) {

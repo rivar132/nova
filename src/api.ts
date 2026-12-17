@@ -12,7 +12,7 @@ export interface Hardware {
 }
 export interface Settings {
   theme: string; defaultRamMb: number; defaultJavaPath: string; defaultJvmArgs: string; azureClientId: string; closeOnLaunch: boolean;
-  aiProvider: 'none' | 'anthropic' | 'openai'; aiModel: string; aiBaseUrl: string; accent: string; bgImage: string; autoBackupHours: number; backupKeep: number; autoBackupSaves: boolean;
+  aiProvider: 'none' | 'anthropic' | 'openai'; aiModel: string; aiBaseUrl: string; accent: string; bgImage: string; autoBackupHours: number; backupKeep: number; autoBackupSaves: boolean; closeBehavior: 'quit' | 'tray';
 }
 
 declare global {

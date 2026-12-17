@@ -11,6 +11,8 @@ import org.slf4j.LoggerFactory;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.util.Locale;
 
 public final class NovaHudClient implements ClientModInitializer {
     public static final Logger LOGGER = LoggerFactory.getLogger("nova-hud");
@@ -46,8 +48,26 @@ public final class NovaHudClient implements ClientModInitializer {
         }
     }
 
+    /** Records real performance numbers every 5 seconds so the NOVA launcher can analyze measured data instead of guessing. */
+    private static void writeMetrics(MinecraftClient mc) {
+        try {
+            Runtime r = Runtime.getRuntime();
+            float p99 = Metrics.p99FrameMs();
+            String json = String.format(Locale.ROOT,
+                "{\"ts\":%d,\"fps\":%d,\"avgFps\":%d,\"low1Fps\":%d,\"avgFrameMs\":%.2f,\"p99FrameMs\":%.2f,\"cpuPercent\":%d,\"heapUsedMb\":%d,\"heapMaxMb\":%d,\"gcPercent\":%.2f}",
+                System.currentTimeMillis(), mc.getCurrentFps(), Metrics.avgFps(), p99 > 0 ? Math.round(1000f / p99) : 0, Metrics.avgFrameMs(), p99,
+                Metrics.cpuPercent, (r.totalMemory() - r.freeMemory()) >> 20, r.maxMemory() >> 20, Metrics.gcPercent());
+            Path out = FabricLoader.getInstance().getGameDir().resolve("nova-metrics.json");
+            Path tmp = out.resolveSibling("nova-metrics.json.part");
+            Files.writeString(tmp, json);
+            Files.move(tmp, out, StandardCopyOption.REPLACE_EXISTING);
+        } catch (Exception ignored) {
+        }
+    }
+
     private static void tick(MinecraftClient mc) {
         Metrics.sampleCpu();
+        if (ticks % 100 == 99 && mc.player != null && mc.world != null) writeMetrics(mc);
         // Pick up changes the launcher wrote (checked twice per second at most)
         if (++ticks % 10 == 0) {
             try {

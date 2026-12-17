@@ -18,6 +18,8 @@ Nothing here has been run on Windows or against the live Mojang, Microsoft, Fabr
 | Resource packs (enable, priority, compat warnings, import), shaders (Iris selection) | Implemented, untested |
 | Screenshots (browse, preview, open, delete to Recycle Bin), Servers (status ping, join), Backups (manual, scheduled, restore, rename, delete), Crash diagnostics, Notifications, Storage usage | Implemented, untested |
 
-Not done: custom HUD fonts, hiding the vanilla crosshair (custom one draws on top), `.mrpack` import/export, data packs, Quilt/Forge, a hosted community profile library (you can import any https link), live bottleneck detection from the HUD mod's frame times, home dashboard widget rearranging, friends/social, launcher self-update, screenshot albums, GUI scale in the launcher preview (assumes 3).
+Added in the latest round (all implemented, untested): one-click browser sign-in with a built-in Mojang-approved app ID (`resources/auth.json`), code sign-in fallback, first-run "set everything up" button and Launch on Home, instance settings (name, RAM, JVM, Java path, notes, change Minecraft version or loader), Modrinth `.mrpack` import (Fabric/vanilla), instance export/import (.zip), Game Settings editor, system tray and close/minimize behavior, app icon, measured performance (FPS, 1% lows, CPU, memory, GC) recorded by the HUD mod and used by NOVA AI.
+
+Not done: custom HUD fonts, hiding the vanilla crosshair (custom one draws on top), `.mrpack` export, data packs, Quilt/Forge, a hosted community profile library (you can import any https link), home dashboard widget rearranging, friends/social, launcher self-update, screenshot albums, GUI scale in the launcher preview (assumes 3).
 
 Limits: findings from NOVA AI are possible causes, not measurements. The window is a fixed size.

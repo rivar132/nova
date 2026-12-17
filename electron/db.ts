@@ -81,7 +81,8 @@ export const DEFAULT_SETTINGS = {
   bgImage: '',
   autoBackupHours: 0,
   backupKeep: 5,
-  autoBackupSaves: false
+  autoBackupSaves: false,
+  closeBehavior: 'quit' as 'quit' | 'tray'
 };
 export type Settings = typeof DEFAULT_SETTINGS;
 

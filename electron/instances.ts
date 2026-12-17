@@ -54,3 +54,13 @@ export function duplicateInstance(id: string): Instance {
 }
 
 export const openInstanceFolder = (id: string) => shell.openPath(gameDir(getInstance(id).id));
+
+/** Changes Minecraft version and/or loader. Files are kept, the game is marked for reinstall. Mods may need updating afterwards. */
+export function changeVersion(id: string, p: { mcVersion: string; loader: 'vanilla' | 'fabric'; loaderVersion?: string }): Instance {
+  const cur = getInstance(id);
+  if (!/^[\w.\-]{1,40}$/.test(p.mcVersion)) throw new Error('Invalid Minecraft version.');
+  if (p.loader === 'fabric' && !p.loaderVersion) throw new Error('Choose a Fabric Loader version.');
+  getDb().prepare('UPDATE instances SET mc_version=?, loader=?, loader_version=?, installed=0 WHERE id=?')
+    .run(p.mcVersion, p.loader, p.loader === 'fabric' ? p.loaderVersion : null, id);
+  return { ...cur, ...getInstance(id) };
+}

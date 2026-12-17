@@ -1,4 +1,9 @@
-import { safeStorage, shell } from 'electron';
+import { app, safeStorage, shell } from 'electron';
+import http from 'http';
+import crypto from 'crypto';
+import fs from 'fs';
+import path from 'path';
+import type { AddressInfo } from 'net';
 import { getDb, getSettings } from './db';
 
 const TENANT = 'https://login.microsoftonline.com/consumers/oauth2/v2.0';
@@ -13,9 +18,17 @@ function enc(s: string): string {
 }
 const dec = (s: string) => safeStorage.decryptString(Buffer.from(s, 'base64'));
 
+function builtInClientId(): string {
+  try {
+    const f = app.isPackaged ? path.join(process.resourcesPath, 'auth.json') : path.join(app.getAppPath(), 'resources', 'auth.json');
+    return String(JSON.parse(fs.readFileSync(f, 'utf8')).clientId ?? '').trim();
+  } catch { return ''; }
+}
+export const hasBuiltInClientId = () => /^[0-9a-f-]{36}$/i.test(builtInClientId());
+
 function clientId(): string {
-  const id = getSettings().azureClientId || process.env.NOVA_AZURE_CLIENT_ID || '';
-  if (!id) throw new Error('No Microsoft app (client) ID is set. Add it in Settings > Microsoft login. See README for how to create one.');
+  const id = getSettings().azureClientId || builtInClientId() || process.env.NOVA_AZURE_CLIENT_ID || '';
+  if (!id) throw new Error('Microsoft sign-in is not set up in this build yet. The person who builds NOVA needs to add a Mojang-approved client ID (README: "Microsoft sign-in").');
   return id;
 }
 
@@ -113,4 +126,51 @@ export async function getActiveCredentials(): Promise<{ name: string; uuid: stri
   const mc = await minecraftFromMsToken(t.access_token);
   save(mc.uuid, mc.name, t.refresh_token ?? dec(row.refresh_enc), mc.token, mc.expiresAt);
   return { name: mc.name, uuid: mc.uuid, accessToken: mc.token };
+}
+
+// ---------- Browser sign-in (PKCE + loopback). No code to type. ----------
+let cancelBrowser: (() => void) | null = null;
+export const cancelLogin = () => cancelBrowser?.();
+
+const DONE_PAGE = (ok: boolean, msg: string) => `<!doctype html><meta charset="utf-8"><title>NOVA CLIENT</title>
+<body style="margin:0;display:grid;place-items:center;height:100vh;background:#14131a;color:#ecebf3;font:16px Segoe UI,system-ui,sans-serif">
+<div style="text-align:center;padding:40px;border-radius:20px;background:#1c1b25;border:1px solid #2e2c3b"><div style="font-size:42px">${ok ? '&#10003;' : '&#9888;'}</div>
+<h2 style="margin:8px 0">${ok ? 'Signed in' : 'Sign-in problem'}</h2><div style="color:#8c8aa0">${msg}</div></div></body>`;
+
+export async function loginBrowser(): Promise<AccountView> {
+  const cid = clientId();
+  const verifier = crypto.randomBytes(32).toString('base64url');
+  const challenge = crypto.createHash('sha256').update(verifier).digest('base64url');
+  const state = crypto.randomBytes(16).toString('hex');
+  let redirect = '';
+  const code = await new Promise<string>((resolve, reject) => {
+    let timer: NodeJS.Timeout;
+    const server = http.createServer((req, res) => {
+      const u = new URL(req.url ?? '/', 'http://localhost');
+      if (u.pathname !== '/') { res.writeHead(404).end(); return; }
+      if (u.searchParams.get('state') !== state) { res.writeHead(400).end('Invalid state'); return; }
+      const err = u.searchParams.get('error');
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(err ? DONE_PAGE(false, 'You can close this tab and try again in NOVA.') : DONE_PAGE(true, 'You can close this tab and go back to NOVA CLIENT.'));
+      clearTimeout(timer); cancelBrowser = null; server.close();
+      if (err) reject(new Error(u.searchParams.get('error_description')?.split('\r')[0] ?? err));
+      else resolve(u.searchParams.get('code') ?? '');
+    });
+    cancelBrowser = () => { clearTimeout(timer); cancelBrowser = null; server.close(); reject(new Error('Sign-in cancelled.')); };
+    timer = setTimeout(() => { cancelBrowser = null; server.close(); reject(new Error('Sign-in timed out. Try again.')); }, 5 * 60_000);
+    server.on('error', (e) => { clearTimeout(timer); reject(e); });
+    server.listen(0, 'localhost', () => {
+      redirect = `http://localhost:${(server.address() as AddressInfo).port}`;
+      shell.openExternal(`${TENANT}/authorize?` + new URLSearchParams({
+        client_id: cid, response_type: 'code', redirect_uri: redirect, response_mode: 'query', scope: SCOPE,
+        state, code_challenge: challenge, code_challenge_method: 'S256', prompt: 'select_account'
+      }).toString());
+    });
+  });
+  if (!code) throw new Error('Microsoft did not return a sign-in code.');
+  const t = await post(`${TENANT}/token`, { grant_type: 'authorization_code', client_id: cid, code, redirect_uri: redirect, code_verifier: verifier, scope: SCOPE }, true);
+  if (!t.access_token) throw new Error(t.error_description?.split('\r')[0] ?? 'Microsoft sign-in failed.');
+  const mc = await minecraftFromMsToken(t.access_token);
+  save(mc.uuid, mc.name, t.refresh_token, mc.token, mc.expiresAt);
+  return { uuid: mc.uuid, name: mc.name, active: true };
 }

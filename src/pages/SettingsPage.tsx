@@ -15,9 +15,10 @@ export default function SettingsPage({ ctx }: { ctx: Ctx }) {
   const [jvm, setJvm] = useState(s.defaultJvmArgs);
   const [usage, setUsage] = useState<any>(null);
   const [measuring, setMeasuring] = useState(false);
+  const [builtin, setBuiltin] = useState(false);
   const [aiKey, setAiKey] = useState('');
   const [hasKey, setHasKey] = useState(false);
-  useEffect(() => { call<boolean>('ai:hasKey').then(setHasKey); }, []);
+  useEffect(() => { call<boolean>('ai:hasKey').then(setHasKey); call<boolean>('auth:builtin').then(setBuiltin); }, []);
 
   const loadJava = () => call<JavaInfo[]>('java:list').then(setJavas);
   useEffect(() => { loadJava(); }, []);
@@ -41,16 +42,27 @@ export default function SettingsPage({ ctx }: { ctx: Ctx }) {
       </div>
 
       <div className="card">
-        <h3>Microsoft login</h3>
-        <p className="muted small">Paste the Application (client) ID of your Azure app. See the README, section "Microsoft login setup".</p>
-        <div className="inline"><input value={clientId} onChange={(e) => setClientId(e.target.value)} placeholder="00000000-0000-0000-0000-000000000000" />
-          <button className="btn" onClick={() => saveSettings({ azureClientId: clientId.trim() }).then(() => setMsg('Saved.'))}>Save</button></div>
+        <h3>Launcher behavior</h3>
+        <div className="form">
+          <label>When I close the window<select value={s.closeBehavior} onChange={(e) => saveSettings({ closeBehavior: e.target.value as any })}><option value="quit">Quit NOVA</option><option value="tray">Keep running in the system tray</option></select></label>
+        </div>
+        <label className="check"><input type="checkbox" checked={s.closeOnLaunch} onChange={(e) => saveSettings({ closeOnLaunch: e.target.checked })} />Minimize NOVA when the game starts</label>
+      </div>
+
+      <div className="card">
+        <h3>Microsoft account</h3>
+        {builtin ? <p className="muted small">Sign-in is built into this version of NOVA. Click the button and pick your Microsoft account in the browser.</p>
+          : <p className="banner error small">This build has no Mojang-approved app ID, so Microsoft sign-in cannot finish yet. See the README, "Microsoft sign-in".</p>}
         {ctx.accounts.map((a) => (
           <div key={a.uuid} className="row"><span>{a.name}{a.active ? ' (active)' : ''}</span>
             <span className="actions">{!a.active && <button className="btn small" onClick={() => call('auth:select', a.uuid).then(ctx.refresh)}>Use</button>}
               <button className="btn small danger" onClick={() => call('auth:logout', a.uuid).then(ctx.refresh)}>Sign out</button></span></div>
         ))}
-        <button className="btn" onClick={ctx.signIn} disabled={ctx.signingIn}>Add account</button>
+        <div className="actions"><button className="btn primary" onClick={() => ctx.signIn()} disabled={ctx.signingIn}>{ctx.accounts.length ? 'Add another account' : 'Sign in with Microsoft'}</button>
+          <button className="btn" onClick={() => ctx.signIn('device')} disabled={ctx.signingIn}>Sign in with a code instead</button></div>
+        <details style={{ marginTop: 10 }}><summary className="small muted">Advanced: use my own Azure app (client) ID</summary>
+          <div className="inline"><input value={clientId} onChange={(e) => setClientId(e.target.value)} placeholder="00000000-0000-0000-0000-000000000000" />
+            <button className="btn" onClick={() => saveSettings({ azureClientId: clientId.trim() }).then(() => setMsg('Saved.'))}>Save</button></div></details>
       </div>
 
       <div className="card">

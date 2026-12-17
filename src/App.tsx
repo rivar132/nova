@@ -15,12 +15,13 @@ import Screenshots from './pages/Screenshots';
 import Servers from './pages/Servers';
 import Backups from './pages/Backups';
 import Diagnostics from './pages/Diagnostics';
+import GameSettings from './pages/GameSettings';
 
 export interface Notice { id: number; kind: string; title: string; body: string; created_at: number; read: number }
 export interface Ctx {
   instances: Instance[]; selectedId: string | null; selected: Instance | null;
   select: (id: string) => void; refresh: () => Promise<void>;
-  accounts: Account[]; account: Account | null; signIn: () => Promise<void>; signingIn: boolean; authError: string | null;
+  accounts: Account[]; account: Account | null; signIn: (mode?: 'browser' | 'device') => Promise<void>; signingIn: boolean; authError: string | null;
   settings: Settings; saveSettings: (p: Partial<Settings>) => Promise<void>;
   go: (page: string) => void; notices: Notice[]; refreshBg: () => Promise<void>; hasBg: boolean;
 }
@@ -28,7 +29,7 @@ export interface Ctx {
 const NAV: [string, string][] = [
   ['home', 'Home'], ['play', 'Play'], ['instances', 'Instances'], ['modrinth', 'Modrinth'], ['mods', 'Mods'], ['performance', 'Performance'],
   ['ai', 'NOVA AI'], ['hud', 'PvP HUD'], ['profiles', 'PvP Profiles'], ['resourcepacks', 'Resource Packs'], ['shaders', 'Shaders'],
-  ['screenshots', 'Screenshots'], ['servers', 'Servers'], ['backups', 'Backups'], ['diagnostics', 'Diagnostics'], ['settings', 'Settings']
+  ['gamesettings', 'Game Settings'], ['screenshots', 'Screenshots'], ['servers', 'Servers'], ['backups', 'Backups'], ['diagnostics', 'Diagnostics'], ['settings', 'Settings']
 ];
 
 const Icon = ({ d }: { d: string }) => <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round"><path d={d} /></svg>;
@@ -77,9 +78,9 @@ export default function App() {
     instances, selectedId: selected?.id ?? null, selected,
     select: (id) => { setSelectedId(id); localStorage.setItem('selectedInstance', id); },
     refresh, accounts, account: accounts.find((a) => a.active) ?? null, signingIn, authError,
-    signIn: async () => {
-      setSigningIn(true); setAuthError(null);
-      try { await call('auth:login'); await refresh(); } catch (e: any) { setAuthError(e.message); }
+    signIn: async (mode = 'browser') => {
+      setSigningIn(true); setAuthError(null); setPrompt(null);
+      try { await call('auth:login', mode); await refresh(); } catch (e: any) { if (!/cancelled/i.test(e.message)) setAuthError(e.message); }
       finally { setSigningIn(false); setPrompt(null); }
     },
     settings, saveSettings: async (p) => setSettings(await call<Settings>('settings:set', p)),
@@ -97,7 +98,7 @@ export default function App() {
           {ctx.account ? (
             <><div className="avatar">{ctx.account.name[0]}</div><div><div className="acc-name">{ctx.account.name}</div><div className="muted small">Microsoft account</div></div></>
           ) : (
-            <button className="btn primary wide" onClick={ctx.signIn} disabled={signingIn}>{signingIn ? 'Waiting for sign-in…' : 'Sign in with Microsoft'}</button>
+            <button className="btn primary wide" onClick={() => ctx.signIn()} disabled={signingIn}>{signingIn ? 'Waiting for sign-in…' : 'Sign in with Microsoft'}</button>
           )}
         </div>
       </aside>
@@ -130,6 +131,7 @@ export default function App() {
           {page === 'profiles' && <Profiles ctx={ctx} />}
           {page === 'resourcepacks' && <Packs ctx={ctx} kind="resourcepack" />}
           {page === 'shaders' && <Packs ctx={ctx} kind="shader" />}
+          {page === 'gamesettings' && <GameSettings ctx={ctx} />}
           {page === 'screenshots' && <Screenshots ctx={ctx} />}
           {page === 'servers' && <Servers ctx={ctx} />}
           {page === 'backups' && <Backups ctx={ctx} />}
@@ -137,12 +139,22 @@ export default function App() {
           {page === 'settings' && <SettingsPage ctx={ctx} />}
         </main>
       </div>
-      {prompt && signingIn && (
+      {signingIn && (
         <div className="overlay"><div className="modal">
-          <h2>Finish signing in</h2>
-          <p>A browser window opened at <b>{prompt.verificationUri}</b>. Enter this code there:</p>
-          <div className="code">{prompt.userCode}</div>
-          <p className="muted small">NOVA never sees your password. This window closes when sign-in completes.</p>
+          {prompt ? (<>
+            <h2>Finish signing in</h2>
+            <p>A browser window opened at <b>{prompt.verificationUri}</b>. Enter this code there:</p>
+            <div className="code">{prompt.userCode}</div>
+            <p className="muted small">NOVA never sees your password. This window closes when sign-in completes.</p>
+          </>) : (<>
+            <h2>Sign in with Microsoft</h2>
+            <p>Your browser just opened. Choose your Microsoft account there and NOVA continues on its own.</p>
+            <p className="muted small">NOVA never sees your password.</p>
+            <div className="actions" style={{ justifyContent: 'center' }}>
+              <button className="btn" onClick={() => call('auth:cancel')}>Cancel</button>
+              <button className="btn" onClick={async () => { await call('auth:cancel'); setTimeout(() => ctx.signIn('device'), 300); }}>Use a code instead</button>
+            </div>
+          </>)}
         </div></div>
       )}
       {authError && <div className="toast error" onClick={() => setAuthError(null)}>{authError}</div>}
